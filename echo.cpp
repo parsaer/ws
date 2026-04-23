@@ -33,34 +33,37 @@ int main(void)
     return 1;
   }
 
-  std::cout << "Server listening on port 8080\n";
+  std::cout << "Server listening on port 8080...\n";
 
-  int client_fd = accept(server_fd, nullptr, nullptr);
-  if(client_fd < 0) 
+  while (true) 
   {
-    std::cerr << "Accept failed\n";
-    close(server_fd);
-    return 1;
-  }
-
-  std::cout << "Connected\n";
-
-  const char* msg = "welcome to the echo server\n";
-  send(client_fd, msg, strlen(msg), 0);
-
-  char buffer[1024];
-  while(true) 
-  {
-    memset(buffer, 0, sizeof(buffer));
-    int bytes_received = recv(client_fd, buffer, sizeof(buffer)-1, 0);
-
-    if (bytes_received <= 0) 
+    int client_fd = accept(server_fd, nullptr, nullptr);
+    if(client_fd < 0) 
     {
-      std::cout << "Client disconnected\n"; break;
+      std::cerr << "Accept failed\n";
+      close(server_fd);
+      return 1;
     }
-    std::cout << "Received: " << buffer << '\n';
+
+    std::cout << "Connected\n";
+
+    const char* msg = "Welcome to the echo server\n";
+    send(client_fd, msg, strlen(msg), 0);
+
+    char buffer[1024];
+    while(true) 
+    {
+      memset(buffer, 0, sizeof(buffer));
+      int bytes_received = recv(client_fd, buffer, sizeof(buffer)-1, 0);
+
+      if (bytes_received <= 0) 
+      {
+        std::cout << "Client disconnected\n"; break;
+      }
+      std::cout << "Received: " << buffer << '\n';
+    }
+    close(client_fd);
   }
-  close(client_fd);
   close(server_fd);
 
   return 0;
