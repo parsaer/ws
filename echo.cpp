@@ -6,7 +6,7 @@
 #include <netinet/in.h>
 #include<sys/select.h>
 
-const int16_t PORT = 8080;
+const uint16_t PORT = 8080;
 
 int main(void) 
 {
@@ -49,16 +49,16 @@ int main(void)
 
     fd_set read_fds;
     FD_ZERO(&read_fds);
-    FD_SET(server_fd, &read_fds);
+    FD_SET(server_fd, &read_fds); // first fd is server_fd
 
-    /* max_fd should be hte highest 
+    /* max_fd should be the highest 
     fd number so update server fd */
     int max_fd = server_fd; 
 
     for (int client_fd: clients) 
     {
       FD_SET(client_fd, &read_fds);
-      if (client_fd > max_fd) max_fd = client_fd;
+      max_fd = std::max(max_fd, client_fd);
     }
 
     int activity = select(max_fd+1, &read_fds, nullptr, nullptr, nullptr);
@@ -118,8 +118,6 @@ int main(void)
         }
       }
     }
-
-
   }
   close(server_fd);
 
