@@ -6,7 +6,12 @@
 #include <netinet/in.h>
 #include<sys/select.h>
 
-const uint16_t PORT = 8080;
+struct Client {
+  int fd;
+  std::string name;
+};
+
+const int PORT = 8080;
 
 int main(void) 
 {
@@ -42,7 +47,7 @@ int main(void)
 
   std::cout << "Server listening on port " << PORT << "\n";
 
-  std::vector<int> clients; // all fds
+  std::vector<Client> clients; // all fds
 
   while (true) 
   {
@@ -54,11 +59,10 @@ int main(void)
     /* max_fd should be the highest 
     fd number so update server fd */
     int max_fd = server_fd; 
-
-    for (int client_fd: clients) 
+    for (const auto& client: clients) 
     {
-      FD_SET(client_fd, &read_fds);
-      max_fd = std::max(max_fd, client_fd);
+      FD_SET(client.fd, &read_fds);
+      if(client.fd > max_fd) max_fd = client.fd;
     }
 
     int activity = select(max_fd+1, &read_fds, nullptr, nullptr, nullptr);
@@ -78,45 +82,70 @@ int main(void)
       } else 
       {
         std::cout << "New client connected. fd=" << client_fd << '\n';
-        clients.push_back(client_fd);
 
-        const char* msg = "You are in the chat!\n";
-        send(client_fd, msg, strlen(msg), 0);
+        Client new_client;
+        new_client.fd = client_fd;
+        new_client.name = "anon_ " + std::to_string(client_fd);
+
+        clients.push_back(new_client);
+
+        std::string msg = "Welcome, " + new_client.name + "! you are in the chat.\n";
+        send(client_fd, msg.c_str(), msg.size(), 0);
+
+        std::string join_msg = new_client.name + " joined the chat.\n";
+        for(const auto& other: clients) 
+        {
+          if(other.fd != client_fd) 
+          {
+            send(other.fd, join_msg.c_str(), join_msg.size(), 0);
+          }
+        }
       }
     }
 
-    char buffer[1024];
-    for(auto it = clients.begin(); it != clients.end(); it++) 
+    for(auto it = clients.begin(); it != clients.end(); ) 
     {
-      int client_fd = *it;
+      int client_fd = it->fd;
+      std::string client_name = it->name;
 
       if (FD_ISSET(client_fd, &read_fds)) 
       {
+        char buffer[1024];
         memset(buffer, 0, sizeof(buffer));
         int bytes = recv(client_fd, buffer, sizeof(buffer)-1, 0);
 
         if (bytes <= 0) 
         {
-          std::cout << "Client fd=" << client_fd << "disconnected\n";
+          std::cout << "Client fd=" << client_fd << " disconnected\n";
 
           close(client_fd);
+          std::string leave_msg = client_name + " disconnected.\n";
+          for (const auto& other : clients) 
+          {
+            if (other.fd != client_fd)
+            {
+              send(other.fd, leave_msg.c_str(), leave_msg.size(), 0);
+            }
+          }
           it = clients.erase(it); 
           continue;
-        } else 
+        } 
+        else 
         {
           std::cout << "Received from fd=" << client_fd << ": " << buffer;
 
-          for (int other_fd : clients) 
+          for (const auto& other : clients) 
           {
-            if (other_fd != client_fd)
+            if (other.fd != client_fd)
             {
               std::string pref = "[someone] ";
               std::string msg = pref + buffer;
-              send(other_fd, msg.c_str(), msg.size(), 0);
+              send(other.fd, msg.c_str(), msg.size(), 0);
             }
           }
         }
       }
+      ++it;
     }
   }
   close(server_fd);
