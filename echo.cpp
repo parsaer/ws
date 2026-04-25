@@ -85,7 +85,7 @@ int main(void)
 
         Client new_client;
         new_client.fd = client_fd;
-        new_client.name = "anon_ " + std::to_string(client_fd);
+        new_client.name = "anon_" + std::to_string(client_fd);
 
         clients.push_back(new_client);
 
@@ -136,12 +136,12 @@ int main(void)
           std::string raw_msg(buffer, bytes);
 
           // /quit
-          if (raw_msg == "/quit\n" || raw_msg == "/quit\r\n")
+          if (raw_msg == "/quit\n" or raw_msg == "/quit\r\n")
           {
             std::string bye = "Disconnected!\n";
             send(client_fd, bye.c_str(), bye.size(), 0);
             close(client_fd);
-            std::string quit_msg = client_fd + " left.\n";
+            std::string quit_msg = client_name + " left.\n";
             for (const auto& other: clients) 
             {
               if(other.fd != client_fd)
@@ -153,15 +153,34 @@ int main(void)
             continue;
           }
 
-          std::cout << "Received from fd=" << client_fd << ": " << buffer;
+          if (raw_msg.rfind("/nick ", 0) == 0) 
+          {
+            std::string new_name = raw_msg.substr(6);
 
+            // remove trailings
+            while (!new_name.empty() and (new_name.back() == '\n' or new_name.back() == '\r')) new_name.pop_back();
+
+            std::string old_name = it->name;
+            it->name = new_name;
+
+            std::string announce = old_name + " is now " + new_name + '\n';
+            for(const auto& other: clients) 
+            {
+              send(other.fd, announce.c_str(), announce.size(), 0);
+            }
+            // ++it;
+            continue;
+          }
+
+          // normal broadcast
+          std::cout << "Received from " << client_name << ": " << raw_msg;
+
+          std::string chat_msg = "[" + client_name + "] " + raw_msg;
           for (const auto& other : clients) 
           {
             if (other.fd != client_fd)
             {
-              std::string pref = "[someone] ";
-              std::string msg = pref + buffer;
-              send(other.fd, msg.c_str(), msg.size(), 0);
+              send(other.fd, chat_msg.c_str(), chat_msg.size(), 0);
             }
           }
         }
