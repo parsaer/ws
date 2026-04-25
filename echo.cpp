@@ -132,6 +132,27 @@ int main(void)
         } 
         else 
         {
+
+          std::string raw_msg(buffer, bytes);
+
+          // /quit
+          if (raw_msg == "/quit\n" || raw_msg == "/quit\r\n")
+          {
+            std::string bye = "Disconnected!\n";
+            send(client_fd, bye.c_str(), bye.size(), 0);
+            close(client_fd);
+            std::string quit_msg = client_fd + " left.\n";
+            for (const auto& other: clients) 
+            {
+              if(other.fd != client_fd)
+              {
+                send(other.fd, quit_msg.c_str(), quit_msg.size(), 0);
+              }
+            }
+            it = clients.erase(it);
+            continue;
+          }
+
           std::cout << "Received from fd=" << client_fd << ": " << buffer;
 
           for (const auto& other : clients) 
