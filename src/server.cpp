@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <iostream>
 #include <cstring>
+#include <algorithm>
 
 Server::Server(int port) 
 {

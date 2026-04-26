@@ -4,6 +4,7 @@
 #include <sys/select.h>
 #include <iostream>
 #include <cstring>
+#include <unistd.h>
 
 const int PORT = 8080;
 
@@ -36,120 +37,70 @@ int main(void)
     if(FD_ISSET(server.fd(), &read_fds)) 
     {
       int fd = server.accept_client();
-      if(fd < 0) 
+      if (fd >= 0) 
       {
-        std::cerr << "Accept failed\n";
-      } 
-      else 
-      {
-        std::cout << "New client connected. fd=" << fd << '\n';
-
-        Client new_client;
-        new_client.fd = client_fd;
-        new_client.name = "anon_" + std::to_string(client_fd);
-
-        clients.push_back(new_client);
-
-        std::string msg = "Welcome, " + new_client.name + "! you are in the chat.\n";
-        send(client_fd, msg.c_str(), msg.size(), 0);
-
-        std::string join_msg = new_client.name + " joined the chat.\n";
-        for(const auto& other: clients) 
-        {
-          if(other.fd != client_fd) 
-          {
-            send(other.fd, join_msg.c_str(), join_msg.size(), 0);
-          }
-        }
+        Client& client = server.get_client(fd);
+        std::string welcome = "Welcome, " + client.name + "! You are in the chat.\n";
+        send(fd, welcome.c_str(), welcome.size(), 0);
+        broadcast(server, client.name + " joined the chat.\n", fd);
       }
     }
 
-    for(auto it = clients.begin(); it != clients.end(); ) 
+    // process client msg
+    for(auto it = server.clients().begin(); it != server.clients().end(); ) 
     {
-      int client_fd = it->fd;
-      std::string client_name = it->name;
-
-      if (FD_ISSET(client_fd, &read_fds)) 
+      int fd = it->fd;
+      if (!FD_ISSET(fd, &read_fds)) 
       {
-        char buffer[1024];
-        memset(buffer, 0, sizeof(buffer));
-        int bytes = recv(client_fd, buffer, sizeof(buffer)-1, 0);
+        ++it;
+        continue;
+      }
+      char buffer[1024] = {};
+      int bytes = recv(fd, buffer, sizeof(buffer)-1, 0);
 
-        if (bytes <= 0) 
+      if (bytes <= 0) 
+      {
+        std::string name = it->name;
+        broadcast(server, name + " disconnected.\n", fd);
+        close(fd);
+        it = server.clients().erase(it);
+        continue;
+      }
+
+      std::string raw(buffer, bytes);
+      std::string response, broadcast_msg;
+
+      if (handle_command(raw, response, broadcast_msg)) 
+      {
+        if (raw.rfind("/nick ", 0) == 0) 
         {
-          std::cout << "Client fd=" << client_fd << " disconnected\n";
-
-          close(client_fd);
-          std::string leave_msg = client_name + " disconnected.\n";
-          for (const auto& other : clients) 
-          {
-            if (other.fd != client_fd)
-            {
-              send(other.fd, leave_msg.c_str(), leave_msg.size(), 0);
-            }
-          }
-          it = clients.erase(it); 
-          continue;
-        } 
-        else 
-        {
-
-          std::string raw_msg(buffer, bytes);
-
-          // /quit
-          if (raw_msg == "/quit\n" or raw_msg == "/quit\r\n")
-          {
-            std::string bye = "Disconnected!\n";
-            send(client_fd, bye.c_str(), bye.size(), 0);
-            close(client_fd);
-            std::string quit_msg = client_name + " left.\n";
-            for (const auto& other: clients) 
-            {
-              if(other.fd != client_fd)
-              {
-                send(other.fd, quit_msg.c_str(), quit_msg.size(), 0);
-              }
-            }
-            it = clients.erase(it);
-            continue;
-          }
-
-          if (raw_msg.rfind("/nick ", 0) == 0) 
-          {
-            std::string new_name = raw_msg.substr(6);
-
-            // remove trailings
-            while (!new_name.empty() and (new_name.back() == '\n' or new_name.back() == '\r')) new_name.pop_back();
-
-            std::string old_name = it->name;
-            it->name = new_name;
-
-            std::string announce = old_name + " is now " + new_name + '\n';
-            for(const auto& other: clients) 
-            {
-              send(other.fd, announce.c_str(), announce.size(), 0);
-            }
-            // ++it;
-            continue;
-          }
-
-          // normal broadcast
-          std::cout << "Received from " << client_name << ": " << raw_msg;
-
-          std::string chat_msg = "[" + client_name + "] " + raw_msg;
-          for (const auto& other : clients) 
-          {
-            if (other.fd != client_fd)
-            {
-              send(other.fd, chat_msg.c_str(), chat_msg.size(), 0);
-            }
-          }
+          std::string new_name = broadcast_msg.substr(7);
+          if (!new_name.empty() && (new_name.back() == '\n' || new_name.back() == '\r'))
+            new_name.pop_back();
+          it->name = new_name;
         }
+
+        send(fd, response.c_str(), response.size(), 0);
+        if (!broadcast_msg.empty()) 
+        {
+          broadcast(server, it->name + " " + broadcast_msg, fd);
+        }
+
+        if (raw == "/quit\n" || raw == "/quit\r\n") {
+          close(fd);
+          it = server.clients().erase(it);
+          continue;
+        }
+      } 
+      else 
+      {
+        std::string chat = "[" + it->name + "] " + raw;
+        broadcast(server, chat, fd);
       }
       ++it;
     }
   }
-  close(server_fd);
+  close(server.fd());
 
   return 0;
 }
