@@ -1,10 +1,9 @@
+#include "server.hpp"
+#include "handler.hpp"
+#include "utils.hpp"
+#include <sys/select.h>
 #include <iostream>
-#include <vector>
 #include <cstring>
-#include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include<sys/select.h>
 
 const int PORT = 8080;
 
@@ -14,20 +13,18 @@ int main(void)
 
   while (true) 
   {
-
     fd_set read_fds;
     FD_ZERO(&read_fds);
-    FD_SET(server_fd, &read_fds); // first fd is server_fd
+    FD_SET(server.fd(), &read_fds);
 
-    /* max_fd should be the highest 
-    fd number so update server fd */
-    int max_fd = server_fd; 
-    for (const auto& client: clients) 
+    int max_fd = server.fd(); 
+    for (const auto& c: server.clients()) 
     {
-      FD_SET(client.fd, &read_fds);
-      if(client.fd > max_fd) max_fd = client.fd;
+      FD_SET(c.fd, &read_fds);
+      if(c.fd > max_fd) max_fd = c.fd;
     }
 
+    // wait for activity
     int activity = select(max_fd+1, &read_fds, nullptr, nullptr, nullptr);
 
     if(activity < 0) 
@@ -36,15 +33,16 @@ int main(void)
     }
 
     // check server socket for new fd
-    if(FD_ISSET(server_fd, &read_fds)) 
+    if(FD_ISSET(server.fd(), &read_fds)) 
     {
-      int client_fd = accept(server_fd, nullptr, nullptr);
-      if(client_fd < 0) 
+      int fd = server.accept_client();
+      if(fd < 0) 
       {
         std::cerr << "Accept failed\n";
-      } else 
+      } 
+      else 
       {
-        std::cout << "New client connected. fd=" << client_fd << '\n';
+        std::cout << "New client connected. fd=" << fd << '\n';
 
         Client new_client;
         new_client.fd = client_fd;
